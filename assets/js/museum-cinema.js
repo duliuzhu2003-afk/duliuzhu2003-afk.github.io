@@ -37,8 +37,18 @@
   var lineGroups = [];
   var triangleCount = 0;
   var currentViewHash = '0';
+  var viewHashDirty = false;
+  var geometryAngle = NaN;
+  var geometryMatrix = null;
   var currentSilhouetteSegments = 0;
+  var silhouetteVertices = null;
   var pixelRatio = 1;
+  var lineColors = {
+    outline: [0.25, 0.23, 0.22, 0.96],
+    structure: [0.31, 0.29, 0.28, 0.88],
+    rib: [0.40, 0.38, 0.36, 0.78],
+    detail: [0.47, 0.44, 0.42, 0.60]
+  };
 
   function clamp(value) {
     return Math.max(0, Math.min(1, value));
@@ -60,6 +70,14 @@
 
   function number(value) {
     return Math.abs(value) < 0.000001 ? 0 : Number(value.toFixed(4));
+  }
+
+  function factor(value) {
+    return Number(value.toFixed(8));
+  }
+
+  function writeStyle(element, property, value) {
+    if (element.style[property] !== value) element.style[property] = value;
   }
 
   function validModel(value) {
@@ -178,6 +196,9 @@
     }
     edges = Array.from(map.values());
     faceSigns = new Int8Array(indices.length / 3);
+    silhouetteVertices = new Float32Array(edges.length * 6);
+    gl.bindBuffer(gl.ARRAY_BUFFER, silhouetteBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, silhouetteVertices.byteLength, gl.DYNAMIC_DRAW);
   }
 
   function addLineSegment(vertices, a, b) {
@@ -287,9 +308,50 @@
     loader.src = image.dataset.cinemaSrc;
   }
 
-  function measure() {
+  function frameGeometry(progress, width, height, compact) {
+    var p = clamp(progress);
+    var fly = easeInOutCubic(p / 0.20);
+    var handoff = smoothstep((p - 0.82) / 0.18);
+    var initialWidth = compact ? Math.min(width * 0.58, height * 0.40) : width * 0.30;
+    var landedWidth = compact ? Math.min(width * 0.78, height * 0.62) : width * 0.54;
+    var targetWidth = width * (compact ? 0.78 : 0.47917);
+    var targetHeight = height * (compact ? 0.42 : 0.48);
+    var flightWidth = mix(initialWidth, landedWidth, fly);
+    var flightHeight = flightWidth * (848 / 1600);
+    var centerY = mix(height * (compact ? 0.68 : 0.82), height * 0.50, fly);
+    flightWidth = mix(flightWidth, targetWidth, handoff);
+    flightHeight = mix(flightHeight, targetHeight, handoff);
+    centerY = mix(centerY, height * 0.511, handoff);
+    return {
+      left: width * 0.5 - flightWidth / 2,
+      top: centerY - flightHeight / 2,
+      width: flightWidth,
+      height: flightHeight,
+      handoffFade: smoothstep((p - 0.90) / 0.10)
+    };
+  }
+
+  function contentScale(box) {
+    return Math.min(box.width / data.width, box.height / data.height);
+  }
+
+  function sizeCanvas(width, height, compact) {
+    var scale = Math.max.apply(null, [0, 0.20, 1].map(function (progress) {
+      return contentScale(frameGeometry(progress, width, height, compact));
+    }));
+    var canvasWidth = Math.max(1, Math.round(data.width * scale * pixelRatio));
+    var canvasHeight = Math.max(1, Math.round(data.height * scale * pixelRatio));
+    if (canvas.width !== canvasWidth) canvas.width = canvasWidth;
+    if (canvas.height !== canvasHeight) canvas.height = canvasHeight;
+  }
+
+  function measure(width, height, compact) {
     lineRecords = [];
     compactTextBlocks = [];
+    pixelRatio = Math.min(1.5, window.devicePixelRatio || 1);
+    sizeCanvas(width, height, compact);
+    lastAngle = -999;
+    lastDraw = -1;
     if (!copy) return;
     var previousDisplay = copy.style.display;
     copy.style.display = 'block';
@@ -332,8 +394,6 @@
     });
     if (previousDisplay) copy.style.display = previousDisplay;
     else copy.style.removeProperty('display');
-    lastAngle = -999;
-    lastDraw = -1;
   }
 
   function hashNumber(hash, value) {
@@ -345,21 +405,25 @@
   }
 
   function projectVertices(matrix) {
-    var hash = 2166136261;
     for (var index = 0; index < data.vertexCount; index += 1) {
       var offset = index * 3;
       var x = positions[offset], y = positions[offset + 1], z = positions[offset + 2];
-      var px = matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12];
-      var py = matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13];
-      var pz = matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14];
-      projected[offset] = px;
-      projected[offset + 1] = py;
-      projected[offset + 2] = pz;
-      hash = hashNumber(hash, px);
-      hash = hashNumber(hash, py);
-      hash = hashNumber(hash, pz);
+      projected[offset] = matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12];
+      projected[offset + 1] = matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13];
+      projected[offset + 2] = matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14];
+    }
+    viewHashDirty = true;
+  }
+
+  function updateViewHash() {
+    if (!viewHashDirty || !projected) return;
+    var hash = 2166136261;
+    for (var index = 0; index < projected.length; index += 1) {
+      hash = hashNumber(hash, projected[index]);
     }
     currentViewHash = (hash >>> 0).toString(16);
+    viewHashDirty = false;
+    canvas.cinemaViewHash = currentViewHash;
   }
 
   function buildSilhouette() {
@@ -372,21 +436,26 @@
       var area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
       faceSigns[face] = area > 0.00002 ? 1 : (area < -0.00002 ? -1 : 0);
     }
-    var vertices = [];
-    edges.forEach(function (edge) {
+    var cursor = 0;
+    for (var index = 0; index < edges.length; index += 1) {
+      var edge = edges[index];
       var first = faceSigns[edge[2]];
       var second = edge[3] < 0 ? 0 : faceSigns[edge[3]];
-      if (edge[3] >= 0 && (first === second || first === 0 || second === 0)) return;
+      if (edge[3] >= 0 && (first === second || first === 0 || second === 0)) continue;
       var a = edge[0] * 3, b = edge[1] * 3;
       var dx = projected[a] - projected[b], dy = projected[a + 1] - projected[b + 1];
-      if (dx * dx + dy * dy < 0.0000004) return;
-      addLineSegment(vertices,
-        [positions[a], positions[a + 1], positions[a + 2]],
-        [positions[b], positions[b + 1], positions[b + 2]]);
-    });
-    currentSilhouetteSegments = vertices.length / 6;
+      if (dx * dx + dy * dy < 0.0000004) continue;
+      silhouetteVertices[cursor] = positions[a];
+      silhouetteVertices[cursor + 1] = positions[a + 1];
+      silhouetteVertices[cursor + 2] = positions[a + 2];
+      silhouetteVertices[cursor + 3] = positions[b];
+      silhouetteVertices[cursor + 4] = positions[b + 1];
+      silhouetteVertices[cursor + 5] = positions[b + 2];
+      cursor += 6;
+    }
+    currentSilhouetteSegments = cursor / 6;
     gl.bindBuffer(gl.ARRAY_BUFFER, silhouetteBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, silhouetteVertices.subarray(0, cursor));
   }
 
   function bindPositions(buffer) {
@@ -396,34 +465,24 @@
   }
 
   function lineColor(kind) {
-    if (kind === 'outline') return [0.25, 0.23, 0.22, 0.96];
-    if (kind === 'mullion' || kind === 'transom' || kind === 'support' || kind === 'bridge') return [0.31, 0.29, 0.28, 0.88];
-    if (kind === 'rib') return [0.40, 0.38, 0.36, 0.78];
-    return [0.47, 0.44, 0.42, 0.60];
+    if (kind === 'outline') return lineColors.outline;
+    if (kind === 'mullion' || kind === 'transom' || kind === 'support' || kind === 'bridge') return lineColors.structure;
+    if (kind === 'rib') return lineColors.rib;
+    return lineColors.detail;
   }
 
-  function resizeCanvas() {
-    var rect = canvas.getBoundingClientRect();
-    var width = Math.max(1, Math.round(rect.width * pixelRatio));
-    var height = Math.max(1, Math.round(rect.height * pixelRatio));
-    var changed = canvas.width !== width || canvas.height !== height;
-    if (changed) {
-      canvas.width = width;
-      canvas.height = height;
-    }
-    return changed;
-  }
-
-  function drawModel(angle, draw) {
+  function drawModel(angle, draw, force) {
     if (!program || gl.isContextLost()) {
       failed = true;
       return;
     }
-    var resized = resizeCanvas();
-    if (!resized && Math.abs(angle - lastAngle) < 0.00001 && Math.abs(draw - lastDraw) < 0.00001) return;
-    var camera = cameraMatrix(angle);
-    projectVertices(camera.matrix);
-    buildSilhouette();
+    if (!force && Math.abs(angle - lastAngle) < 0.00001 && Math.abs(draw - lastDraw) < 0.00001) return;
+    if (!geometryMatrix || geometryAngle !== angle) {
+      geometryMatrix = cameraMatrix(angle).matrix;
+      projectVertices(geometryMatrix);
+      buildSilhouette();
+      geometryAngle = angle;
+    }
 
     var width = canvas.width, height = canvas.height;
     var viewportWidth = width;
@@ -440,7 +499,7 @@
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.viewport(viewportX, viewportY, viewportWidth, viewportHeight);
     gl.useProgram(program);
-    gl.uniformMatrix4fv(matrixLocation, false, camera.matrix);
+    gl.uniformMatrix4fv(matrixLocation, false, geometryMatrix);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     gl.depthMask(true);
@@ -458,26 +517,25 @@
     gl.depthFunc(gl.LEQUAL);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform4fv(colorLocation, [0.25, 0.23, 0.22, clamp(draw * 1.25)]);
+    gl.uniform4f(colorLocation, 0.25, 0.23, 0.22, clamp(draw * 1.25));
     bindPositions(silhouetteBuffer);
     gl.drawArrays(gl.LINES, 0, currentSilhouetteSegments * 2);
+    bindPositions(lineBuffer);
     lineGroups.forEach(function (group, index) {
       var stagger = index / Math.max(1, lineGroups.length - 1) * 0.20;
       var localDraw = clamp(draw * 1.20 - stagger);
       var visibleVertices = Math.floor(group.count * localDraw / 2) * 2;
       if (!visibleVertices) return;
       gl.uniform4fv(colorLocation, lineColor(group.kind));
-      bindPositions(lineBuffer);
       gl.drawArrays(gl.LINES, group.start, visibleVertices);
     });
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    canvas.dataset.cinemaAngle = number(angle) + 'deg';
-    canvas.dataset.cinemaViewHash = currentViewHash;
-    canvas.dataset.cinemaSilhouettes = String(currentSilhouetteSegments);
-    canvas.dataset.cinemaVertices = String(data.vertexCount);
-    canvas.dataset.cinemaTriangles = String(triangleCount);
-    canvas.dataset.cinemaModel = data.format;
+    canvas.cinemaAngle = number(angle) + 'deg';
+    canvas.cinemaSilhouettes = String(currentSilhouetteSegments);
+    canvas.cinemaVertices = String(data.vertexCount);
+    canvas.cinemaTriangles = String(triangleCount);
+    canvas.cinemaModel = data.format;
     lastAngle = angle;
     lastDraw = draw;
   }
@@ -490,19 +548,19 @@
         var intersects = record.bottom > box.top && record.top < box.bottom;
         var shift = intersects ? Math.min(0, box.top - gap - record.bottom) : 0;
         shift = Math.max(shift, record.minimumTop - record.top);
-        record.element.style.transform = Math.abs(shift) < 0.000001 ? 'none' : 'translate3d(0,' + number(shift) + 'px,0)';
+        writeStyle(record.element, 'transform', Math.abs(shift) < 0.000001 ? 'none' : 'translate3d(0,' + number(shift) + 'px,0)');
       });
     }
     lineRecords.forEach(function (record) {
       if (compact && (record.title || record.description || record.cta)) {
-        record.left.style.transform = 'none';
-        record.right.style.transform = 'none';
+        writeStyle(record.left, 'transform', 'none');
+        writeStyle(record.right, 'transform', 'none');
         return;
       }
       var intersects = record.bottom > box.top && record.top < box.bottom;
       if (!intersects) {
-        record.left.style.transform = 'none';
-        record.right.style.transform = 'none';
+        writeStyle(record.left, 'transform', 'none');
+        writeStyle(record.right, 'transform', 'none');
         return;
       }
       if (record.whole) {
@@ -512,70 +570,68 @@
         wholeShift = Math.max(wholeShift, edge - record.leftLeft);
         wholeShift = Math.min(wholeShift, width - edge - record.rightRight);
         var wholeTransform = Math.abs(wholeShift) < 0.000001 ? 'none' : 'translate3d(' + number(wholeShift) + 'px,0,0)';
-        record.left.style.transform = wholeTransform;
-        record.right.style.transform = wholeTransform;
+        writeStyle(record.left, 'transform', wholeTransform);
+        writeStyle(record.right, 'transform', wholeTransform);
         return;
       }
       var leftShift = Math.min(0, box.left - gap - record.leftRight);
       var rightShift = Math.max(0, box.right + gap - record.rightLeft);
       leftShift = Math.max(leftShift, edge - record.leftLeft);
       rightShift = Math.min(rightShift, width - edge - record.rightRight);
-      record.left.style.transform = Math.abs(leftShift) < 0.000001 ? 'none' : 'translate3d(' + number(leftShift) + 'px,0,0)';
-      record.right.style.transform = Math.abs(rightShift) < 0.000001 ? 'none' : 'translate3d(' + number(rightShift) + 'px,0,0)';
+      writeStyle(record.left, 'transform', Math.abs(leftShift) < 0.000001 ? 'none' : 'translate3d(' + number(leftShift) + 'px,0,0)');
+      writeStyle(record.right, 'transform', Math.abs(rightShift) < 0.000001 ? 'none' : 'translate3d(' + number(rightShift) + 'px,0,0)');
     });
   }
 
   function render(progress, width, height, compact) {
     if (!flight || !image || !canvas) return;
     var p = clamp(progress);
-    var fly = easeInOutCubic(p / 0.20);
-    var handoff = smoothstep((p - 0.82) / 0.18);
-    var handoffFade = smoothstep((p - 0.90) / 0.10);
-    var initialWidth = compact ? Math.min(width * 0.58, height * 0.40) : width * 0.30;
-    var landedWidth = compact ? Math.min(width * 0.78, height * 0.62) : width * 0.54;
-    var targetWidth = width * (compact ? 0.78 : 0.47917);
-    var targetHeight = height * (compact ? 0.42 : 0.48);
-    var flightWidth = mix(initialWidth, landedWidth, fly);
-    var flightHeight = flightWidth * (848 / 1600);
-    var centerX = width * 0.5;
-    var centerY = mix(height * (compact ? 0.68 : 0.82), height * 0.50, fly);
-    flightWidth = mix(flightWidth, targetWidth, handoff);
-    flightHeight = mix(flightHeight, targetHeight, handoff);
-    centerY = mix(centerY, height * 0.511, handoff);
-    var left = centerX - flightWidth / 2;
-    var top = centerY - flightHeight / 2;
-    flight.style.width = number(flightWidth) + 'px';
-    flight.style.height = number(flightHeight) + 'px';
-    flight.style.transform = 'translate3d(' + number(left) + 'px,' + number(top) + 'px,0)';
+    var geometry = frameGeometry(p, width, height, compact);
+    var handoffFade = geometry.handoffFade;
+    var left = geometry.left, top = geometry.top;
+    var flightWidth = geometry.width, flightHeight = geometry.height;
+    var scaleX = flightWidth / data.width;
+    var scaleY = flightHeight / data.height;
+    var mediaScale = Math.min(scaleX, scaleY);
+    var mediaX = (flightWidth - data.width * mediaScale) / 2 / scaleX;
+    var mediaY = (flightHeight - data.height * mediaScale) / 2 / scaleY;
+    writeStyle(flight, 'transform', 'translate3d(' + number(left) + 'px,' + number(top) + 'px,0) scale(' + factor(scaleX) + ',' + factor(scaleY) + ')');
+    var mediaTransform = 'translate3d(' + number(mediaX) + 'px,' + number(mediaY) + 'px,0) scale(' + factor(mediaScale / scaleX) + ',' + factor(mediaScale / scaleY) + ')';
+    writeStyle(image, 'transform', mediaTransform);
+    writeStyle(canvas, 'transform', mediaTransform);
 
     var draw = smoothstep((p - 0.20) / 0.09);
     var drawingOpacity = failed ? 0 : smoothstep((p - 0.20) / 0.045) * (1 - handoffFade);
     var photoOpacity = failed ? (1 - handoffFade) : (1 - smoothstep((p - 0.20) / 0.07)) * (1 - handoffFade);
-    image.style.opacity = String(number(photoOpacity));
-    canvas.style.opacity = String(number(drawingOpacity));
+    writeStyle(image, 'opacity', String(number(photoOpacity)));
+    writeStyle(canvas, 'opacity', String(number(drawingOpacity)));
     if (!failed && p >= 0.20 && p <= 1 && ready) {
       var turn = clamp((p - 0.29) / 0.46);
       var angle = 52 * Math.sin(Math.PI * turn);
       if (turn === 0 || turn === 1 || Math.abs(angle) < 0.05) angle = 0;
-      drawModel(angle, draw);
+      drawModel(angle, draw, false);
     }
     avoidText({ left: left, right: left + flightWidth, top: top, bottom: top + flightHeight }, width, compact);
     if (copy) {
       var copyOpacity = 1 - smoothstep((p - 0.22) / 0.12);
-      copy.style.opacity = String(number(copyOpacity));
-      copy.style.visibility = copyOpacity <= 0.001 ? 'hidden' : 'visible';
-      copy.style.pointerEvents = copyOpacity > 0.2 ? 'auto' : 'none';
+      writeStyle(copy, 'opacity', String(number(copyOpacity)));
+      writeStyle(copy, 'visibility', copyOpacity <= 0.001 ? 'hidden' : 'visible');
+      writeStyle(copy, 'pointerEvents', copyOpacity > 0.2 ? 'auto' : 'none');
     }
-    story.setAttribute('data-cinema-progress', p.toFixed(5));
-    story.setAttribute('data-cinema-flight-box', [left, top, flightWidth, flightHeight].map(number).join(','));
-    cinema.setAttribute('data-cinema-asset', failed ? 'fallback' : (ready && program ? 'model' : 'loading'));
+    story.cinemaProgress = p;
+    story.cinemaFlightBox = [left, top, flightWidth, flightHeight].map(number).join(',');
+    cinema.cinemaAsset = failed ? 'fallback' : (ready && program ? 'model' : 'loading');
   }
 
   function snapshot(includePixels) {
+    if (includePixels && gl && !gl.isContextLost() && lastAngle >= 0 && lastDraw >= 0) {
+      drawModel(lastAngle, lastDraw, true);
+    }
+    updateViewHash();
     var result = {
       format: data.format,
-      angle: canvas.dataset.cinemaAngle || '0deg',
-      viewHash: canvas.dataset.cinemaViewHash || '0',
+      angle: canvas.cinemaAngle || '0deg',
+      viewHash: canvas.cinemaViewHash || '0',
       vertices: data.vertexCount,
       triangles: triangleCount,
       components: data.components.slice(),
@@ -622,16 +678,20 @@
       flight.style.removeProperty('height');
       flight.style.removeProperty('transform');
     }
-    if (image) image.style.removeProperty('opacity');
+    if (image) {
+      image.style.removeProperty('opacity');
+      image.style.removeProperty('transform');
+    }
     if (canvas) {
       canvas.style.removeProperty('opacity');
+      canvas.style.removeProperty('transform');
       if (gl && !gl.isContextLost()) {
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       }
     }
-    story.removeAttribute('data-cinema-progress');
-    story.removeAttribute('data-cinema-flight-box');
+    story.cinemaProgress = 0;
+    story.cinemaFlightBox = '';
     lastAngle = -999;
     lastDraw = -1;
   }
@@ -640,7 +700,7 @@
     try {
       gl = canvas.getContext('webgl2', {
         alpha: true, antialias: true, depth: true, stencil: false,
-        preserveDrawingBuffer: true, premultipliedAlpha: false,
+        preserveDrawingBuffer: false, premultipliedAlpha: false,
         powerPreference: 'high-performance'
       });
       pixelRatio = Math.min(1.5, window.devicePixelRatio || 1);

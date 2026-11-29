@@ -28,6 +28,10 @@
   var range = 1;
   var cinemaStart = 0;
   var cinemaRange = 1;
+  var storyTop = 0;
+  var storyBottom = 0;
+  var tileWidths = [];
+  var tileHeights = [];
   var lastProgress = -1;
   var lastCinemaProgress = -1;
   var resizeProgress = null;
@@ -40,6 +44,7 @@
   var initialized = false;
   var observer = null;
   var languageObserver = null;
+  var layoutObserver = null;
 
   function clamp(value) {
     return Math.max(0, Math.min(1, value));
@@ -57,6 +62,14 @@
 
   function number(value) {
     return Math.abs(value) < 0.000001 ? 0 : Number(value.toFixed(5));
+  }
+
+  function writeStyle(element, property, value) {
+    if (element.style[property] !== value) element.style[property] = value;
+  }
+
+  function toggleClass(element, name, active) {
+    if (element.classList.contains(name) !== active) element.classList.toggle(name, active);
   }
 
   function canEnhance() {
@@ -77,7 +90,9 @@
     range = Math.max(1, root.offsetHeight);
     if (story) {
       var storyRect = story.getBoundingClientRect();
-      cinemaStart = storyRect.top + scrollY - height * 0.6;
+      storyTop = storyRect.top + scrollY;
+      storyBottom = storyTop + story.offsetHeight;
+      cinemaStart = storyTop - height * 0.6;
       cinemaRange = Math.max(1, start - cinemaStart);
     }
   }
@@ -97,9 +112,11 @@
       if (!compact && (index === 0 || index === lastIndex)) cardWidth = width * 0.47917;
       tile.style.width = cardWidth + 'px';
       tile.style.height = height * (compact ? 0.42 : 0.48) + 'px';
+      tileWidths[index] = cardWidth;
+      tileHeights[index] = height * (compact ? 0.42 : 0.48);
     });
 
-    if (cinemaEnabled()) cinema.measure();
+    if (cinemaEnabled()) cinema.measure(width, height, compact);
     needsMeasure = false;
     lastProgress = -1;
     lastCinemaProgress = -1;
@@ -121,9 +138,7 @@
       restoreStaticPosition();
       return;
     }
-    if (document.documentElement.clientWidth !== width || window.innerHeight !== height) needsMeasure = true;
     if (needsMeasure) measure();
-    measurePositions();
 
     if (resizeCinemaProgress !== null) {
       var resizedCinemaTop = cinemaStart + cinemaRange * resizeCinemaProgress;
@@ -140,9 +155,9 @@
       }
     }
 
+    var scrollY = window.scrollY;
     if (cinemaEnabled()) {
-      var approachRect = story.getBoundingClientRect();
-      if (approachRect.top < height * 2 && approachRect.bottom > -height) {
+      if (scrollY > storyTop - height * 2 && scrollY < storyBottom + height) {
         cinema.prepare(function () {
           needsMeasure = true;
           schedule();
@@ -150,9 +165,9 @@
       }
     }
 
-    var cinemaRaw = (window.scrollY - cinemaStart) / cinemaRange;
+    var cinemaRaw = (scrollY - cinemaStart) / cinemaRange;
     var cinemaProgress = clamp(cinemaRaw);
-    var rawProgress = (window.scrollY - start) / range;
+    var rawProgress = (scrollY - start) / range;
     var progress = clamp(rawProgress);
     var cinemaActive = cinemaEnabled() && storyInView && cinemaRaw >= -0.0001 && cinemaRaw < 1;
     var sceneActive = galleryInView && rawProgress >= -1 / range && rawProgress < 0.999;
@@ -160,12 +175,12 @@
     var sharedActive = cinemaActive || sceneActive;
     var handoffBlend = handoffActive ? smoothstep((cinemaProgress - 0.90) / 0.10) : 0;
 
-    root.classList.toggle('is-shared-active', sharedActive);
-    root.classList.toggle('is-cinema-active', cinemaActive);
-    root.classList.toggle('is-handoff-active', handoffActive);
-    root.classList.toggle('is-scene-active', sceneActive);
-    root.setAttribute('data-spiral-progress', progress.toFixed(5));
-    if (story) story.classList.toggle('is-cinema-active', cinemaActive);
+    toggleClass(root, 'is-shared-active', sharedActive);
+    toggleClass(root, 'is-cinema-active', cinemaActive);
+    toggleClass(root, 'is-handoff-active', handoffActive);
+    toggleClass(root, 'is-scene-active', sceneActive);
+    root.spiralProgress = progress;
+    if (story) toggleClass(story, 'is-cinema-active', cinemaActive);
 
     if (cinemaActive) {
       cinema.render(cinemaProgress, width, height, mobileQuery.matches);
@@ -197,10 +212,10 @@
     var spread = 1 + exit * 0.6;
     var baseScale = compact ? 0.68 : 0.36;
 
-    world.style.transform = 'translate3d(' + number(width * 0.5) + 'px, ' +
+    writeStyle(world, 'transform', 'translate3d(' + number(width * 0.5) + 'px, ' +
       number(height * 0.511) + 'px, 0px) rotateX(' +
       number((compact ? 0 : 8) * enter * (1 - exitTilt)) + 'deg) rotateZ(' +
-      number((compact ? 0 : -16) * enter * (1 - exitTilt)) + 'deg)';
+      number((compact ? 0 : -16) * enter * (1 - exitTilt)) + 'deg)');
 
     tiles.forEach(function (tile, index) {
       var offset = index - turn * lastIndex;
@@ -240,14 +255,14 @@
       }
       if (handoffActive) opacity = index === 0 ? handoffBlend : 0;
 
-      var tileWidth = parseFloat(tile.style.width);
-      var tileHeight = parseFloat(tile.style.height);
-      tile.style.transform = 'translate3d(' + number(x - tileWidth / 2) + 'px, ' +
+      var tileWidth = tileWidths[index];
+      var tileHeight = tileHeights[index];
+      writeStyle(tile, 'transform', 'translate3d(' + number(x - tileWidth / 2) + 'px, ' +
         number(y - tileHeight / 2) + 'px, ' + number(z) +
         'px) rotateZ(0deg) rotateX(0deg) rotateY(' + number(angle) +
-        'deg) scale(' + number(scale) + ')';
-      tile.style.opacity = String(number(opacity));
-      tile.style.visibility = opacity <= 0.001 ? 'hidden' : 'visible';
+        'deg) scale(' + number(scale) + ')');
+      writeStyle(tile, 'opacity', String(number(opacity)));
+      writeStyle(tile, 'visibility', opacity <= 0.001 ? 'hidden' : 'visible');
     });
   }
 
@@ -282,7 +297,7 @@
     cancel();
     enhanced = false;
     root.classList.remove('is-enhanced', 'is-scene-active', 'is-shared-active', 'is-cinema-active', 'is-handoff-active');
-    root.removeAttribute('data-spiral-progress');
+    root.spiralProgress = 0;
     if (story) story.classList.remove('is-enhanced', 'is-cinema-active');
     if (cinema) cinema.reset();
     cinemaWasActive = false;
@@ -406,7 +421,11 @@
   });
 
   function onMediaChange() {
-    reconcile();
+    if (!enhanced) {
+      reconcile();
+      return;
+    }
+    onResize();
   }
   if (mobileQuery.addEventListener) {
     mobileQuery.addEventListener('change', onMediaChange);
@@ -423,6 +442,14 @@
       schedule();
     });
     languageObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  }
+  if ('ResizeObserver' in window) {
+    layoutObserver = new ResizeObserver(function () {
+      if (!enhanced) return;
+      needsMeasure = true;
+      schedule();
+    });
+    layoutObserver.observe(document.body);
   }
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(function () {

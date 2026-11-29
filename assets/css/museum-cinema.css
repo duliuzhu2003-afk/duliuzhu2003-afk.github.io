@@ -126,9 +126,11 @@ html.lang-en p.cinema-description-compact {
   position: absolute;
   left: 0;
   top: 0;
+  width: 1600px;
+  height: 848px;
   overflow: visible;
   transform-origin: 0 0;
-  will-change: transform, width, height;
+  will-change: transform;
 }
 .cinema-image,
 .cinema-canvas {
@@ -139,10 +141,11 @@ html.lang-en p.cinema-description-compact {
   height: 100%;
   object-fit: contain;
   overflow: visible;
+  transform-origin: 0 0;
+  will-change: transform, opacity;
 }
 .cinema-image {
   opacity: 0;
-  will-change: opacity;
 }
 .cinema-canvas {
   opacity: 0;
@@ -198,6 +201,14 @@ html.lang-en p.cinema-description-compact {
   .story-sticky h3 .cinema-line {
     white-space: normal;
     text-wrap: balance;
+  }
+  .museum-story.is-enhanced .cinema-half {
+    will-change: auto;
+  }
+  .museum-story.is-enhanced .story-sticky h3,
+  .museum-story.is-enhanced .cinema-description,
+  .museum-story.is-enhanced .cinema-cta {
+    will-change: transform;
   }
   .museum-story.is-enhanced {
     height: 480vh;
