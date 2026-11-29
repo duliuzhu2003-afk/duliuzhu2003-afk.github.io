@@ -60,7 +60,8 @@
   }
 
   function canEnhance() {
-    return !mobileQuery.matches && !motionQuery.matches &&
+    return !motionQuery.matches &&
+      (!mobileQuery.matches || Boolean(cinema && cinema.available)) &&
       window.CSS && CSS.supports('transform-style', 'preserve-3d') &&
       CSS.supports('perspective', '1000px');
   }
@@ -88,13 +89,14 @@
     measurePositions();
     stage.style.perspective = (width * 1.6) + 'px';
 
+    var compact = mobileQuery.matches;
     tiles.forEach(function (tile, index) {
       var image = tile.querySelector('img');
       var ratio = Number(image.getAttribute('width')) / Number(image.getAttribute('height'));
-      var cardWidth = width * (ratio < 0.85 ? 0.24446 : 0.45235);
-      if (index === 0 || index === lastIndex) cardWidth = width * 0.47917;
+      var cardWidth = width * (compact ? 0.78 : (ratio < 0.85 ? 0.24446 : 0.45235));
+      if (!compact && (index === 0 || index === lastIndex)) cardWidth = width * 0.47917;
       tile.style.width = cardWidth + 'px';
-      tile.style.height = height * 0.48 + 'px';
+      tile.style.height = height * (compact ? 0.42 : 0.48) + 'px';
     });
 
     if (cinemaEnabled()) cinema.measure();
@@ -140,7 +142,7 @@
 
     if (cinemaEnabled()) {
       var approachRect = story.getBoundingClientRect();
-      if (approachRect.top < height * 2.2 && approachRect.bottom > -height) {
+      if (approachRect.top < height * 2 && approachRect.bottom > -height) {
         cinema.prepare(function () {
           needsMeasure = true;
           schedule();
@@ -166,7 +168,7 @@
     if (story) story.classList.toggle('is-cinema-active', cinemaActive);
 
     if (cinemaActive) {
-      cinema.render(cinemaProgress, width, height);
+      cinema.render(cinemaProgress, width, height, mobileQuery.matches);
       cinemaWasActive = true;
       lastCinemaProgress = cinemaProgress;
     } else {
@@ -189,9 +191,11 @@
     var exitLinear = clamp((progress - 0.74) / 0.26);
     var exit = easeInOutCubic(exitLinear);
     var exitTilt = smoothstep(exitLinear);
-    var radius = width * 0.26;
-    var step = height * 0.1;
+    var compact = mobileQuery.matches;
+    var radius = width * (compact ? 0.30 : 0.26);
+    var step = height * (compact ? 0.085 : 0.1);
     var spread = 1 + exit * 0.6;
+    var baseScale = compact ? 0.68 : 0.36;
 
     world.style.transform = 'translate3d(' + number(width * 0.5) + 'px, ' +
       number(height * 0.511) + 'px, 0px) rotateX(' +
@@ -209,10 +213,10 @@
       var depth = 0.35 + 0.65 * Math.max(0, Math.cos(radians));
       var endFade = 1 - clamp((Math.abs(offset) - 4.5) / 1.5);
       var opacity = depth * endFade * appear * (1 - exit);
-      var scale = 0.36 * (0.2 + 0.8 * appear);
+      var scale = baseScale * (0.2 + 0.8 * appear);
 
       if (index === 0) {
-        scale = 1 + (0.36 - 1) * intro;
+        scale = 1 + (baseScale - 1) * intro;
         opacity = depth * endFade * (1 - exit);
       }
 
@@ -221,7 +225,7 @@
 
       if (index === lastIndex) {
         var finalFade = 1 - smoothstep((progress - 0.985) / 0.015);
-        scale = 0.36 + 0.64 * exit;
+        scale = baseScale + (1 - baseScale) * exit;
         opacity = depth * endFade * appear * finalFade;
         x *= 1 - exit;
         y *= 1 - exit;

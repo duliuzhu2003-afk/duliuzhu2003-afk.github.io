@@ -135,6 +135,10 @@
     height: auto;
     padding: 64px 0 80px;
   }
+  .spiral-gallery.is-enhanced {
+    height: 300vh;
+    padding: 0;
+  }
   .spiral-static-header {
     padding-bottom: 32px;
   }
@@ -155,13 +159,6 @@
   .spiral-static li {
     flex: 0 0 min(82vw, 420px);
     scroll-snap-align: start;
-  }
-  .spiral-gallery.is-enhanced .spiral-static-header,
-  .spiral-gallery.is-enhanced .spiral-static {
-    display: flex;
-  }
-  .spiral-gallery.is-enhanced .spiral-stage {
-    display: none;
   }
 }
 

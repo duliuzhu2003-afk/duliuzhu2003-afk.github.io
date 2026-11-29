@@ -493,16 +493,16 @@
     });
   }
 
-  function render(progress, width, height) {
+  function render(progress, width, height, compact) {
     if (!flight || !image || !canvas) return;
     var p = clamp(progress);
     var fly = easeInOutCubic(p / 0.20);
     var handoff = smoothstep((p - 0.82) / 0.18);
     var handoffFade = smoothstep((p - 0.90) / 0.10);
-    var initialWidth = width * 0.30;
-    var landedWidth = width * 0.54;
-    var targetWidth = width * 0.47917;
-    var targetHeight = height * 0.48;
+    var initialWidth = compact ? Math.min(width * 0.58, height * 0.40) : width * 0.30;
+    var landedWidth = compact ? Math.min(width * 0.78, height * 0.62) : width * 0.54;
+    var targetWidth = width * (compact ? 0.78 : 0.47917);
+    var targetHeight = height * (compact ? 0.42 : 0.48);
     var flightWidth = mix(initialWidth, landedWidth, fly);
     var flightHeight = flightWidth * (848 / 1600);
     var centerX = width * 0.5;

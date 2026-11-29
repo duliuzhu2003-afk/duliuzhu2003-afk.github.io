@@ -533,12 +533,6 @@ html.lang-en .language-toggle .language-en { font-weight: 700; }
   .hero-bottom .round-link { justify-self: end; }
 }
 
-@media (hover: none), (pointer: coarse) {
-  .hero-shade { display: none !important; }
-  .js.is-entered .hero-meta, .js.is-entered .hero-name, .js.is-entered .hero-themes,
-  .js.is-entered .hero-bottom, .js.is-entered .hero-visual > a { animation: none; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .hero-shade { display: none !important; }

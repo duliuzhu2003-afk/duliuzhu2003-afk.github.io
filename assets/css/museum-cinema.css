@@ -199,6 +199,63 @@ html.lang-en p.cinema-description-compact {
     white-space: normal;
     text-wrap: balance;
   }
+  .museum-story.is-enhanced {
+    height: 480vh;
+    min-height: 2200px;
+  }
+  .museum-story.is-enhanced .story-sticky {
+    height: 100vh;
+    height: 100dvh;
+  }
+  .museum-story.is-enhanced .story-sticky h3 {
+    top: 14%;
+    font-size: clamp(42px, 10vw, 72px);
+  }
+  .museum-story.is-enhanced .story-sticky h3 .cinema-line {
+    white-space: nowrap;
+  }
+  .museum-story.is-enhanced .cinema-meta {
+    top: 24px;
+  }
+  .museum-story.is-enhanced .cinema-description {
+    left: var(--edge);
+    right: var(--edge);
+    bottom: 14%;
+    width: auto;
+    max-width: 620px;
+    font-size: clamp(12px, 2.8vw, 15px);
+    line-height: 1.7;
+  }
+  .museum-story.is-enhanced .cinema-description .cinema-line,
+  .museum-story.is-enhanced .cinema-description .cinema-half {
+    display: inline;
+    white-space: normal;
+  }
+  .museum-story.is-enhanced .cinema-cta {
+    left: var(--edge);
+    right: auto;
+    bottom: 5%;
+  }
+}
+
+@media (pointer: coarse) and (max-height: 500px) {
+  .museum-story.is-enhanced {
+    height: 520vh;
+    min-height: 1800px;
+  }
+  .museum-story.is-enhanced .story-sticky h3 {
+    top: 12%;
+    font-size: clamp(36px, 7vw, 58px);
+  }
+  .museum-story.is-enhanced .cinema-description {
+    bottom: 18%;
+    max-width: 70vw;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .museum-story.is-enhanced .cinema-cta {
+    bottom: 4%;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -6,7 +6,7 @@
   const entry = document.querySelector('.entry-screen');
   const home = body.classList.contains('home-page');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const coarse = window.matchMedia('(pointer: coarse)');
+  const compact = window.matchMedia('(max-width: 767px), (pointer: coarse)');
   if (!entry) return;
   if (!home || body.classList.contains('has-project')) {
     entry.remove();
@@ -28,11 +28,6 @@
     body.classList.remove('is-entering');
     root.classList.add('is-entered');
     window.dispatchEvent(new CustomEvent('portfolio:hero-enter'));
-  }
-
-  if (coarse.matches) {
-    removeImmediately();
-    return;
   }
 
   body.classList.add('is-entering');
@@ -127,6 +122,7 @@
     const markSize = mark.offsetWidth || 88;
     const target = ((Math.hypot(window.innerWidth, window.innerHeight) / 2 + 40) * 1.35)
       / (7.2 * (markSize / 18));
+    const exitDuration = compact.matches ? 1.55 : 2.3;
     const openingAt = performance.now();
     const sine = (value) => {
       const x = Math.max(0, Math.min(1, value));
@@ -135,22 +131,24 @@
     const growMark = (now) => {
       const seconds = (now - openingAt) / 1000;
       const breathe = 1 + 0.16 * sine(seconds / 1.3);
-      const expansion = Math.exp(Math.log(target) * sine((seconds - 0.45) / 1.5));
+      const delay = compact.matches ? 0.2 : 0.45;
+      const duration = compact.matches ? 1.0 : 1.5;
+      const expansion = Math.exp(Math.log(target) * sine((seconds - delay) / duration));
       const scale = breathe * expansion;
       mark.style.transform = `translate(-50%, -50%) scale(${scale})`;
       entry.style.setProperty('--entry-hole', `${Math.max(0, 40 * (scale - 1.1))}px`);
-      if (seconds < 2.3) markFrame = requestAnimationFrame(growMark);
+      if (seconds < exitDuration) markFrame = requestAnimationFrame(growMark);
     };
     mark.style.transform = 'translate(-50%, -50%) scale(1)';
     entry.style.setProperty('--entry-hole', '0px');
     markFrame = requestAnimationFrame(growMark);
 
-    setTimeout(() => window.dispatchEvent(new CustomEvent('portfolio:hero-enter')), 500);
-    setTimeout(() => body.classList.remove('is-entering'), 1150);
+    setTimeout(() => window.dispatchEvent(new CustomEvent('portfolio:hero-enter')), compact.matches ? 250 : 500);
+    setTimeout(() => body.classList.remove('is-entering'), compact.matches ? 700 : 1150);
     setTimeout(() => {
       entry.remove();
       root.dataset.entry = 'complete';
-    }, 2300);
+    }, exitDuration * 1000);
   }
 
   async function start() {
@@ -164,7 +162,8 @@
     await Promise.race([
       (async () => {
         await resourcesReady();
-        const remaining = Math.max(0, 2700 - (performance.now() - startedAt));
+        const minimum = compact.matches ? 1200 : 2700;
+        const remaining = Math.max(0, minimum - (performance.now() - startedAt));
         if (remaining) await new Promise((resolve) => setTimeout(resolve, remaining));
         count.textContent = '100%';
         await stableFrames();
