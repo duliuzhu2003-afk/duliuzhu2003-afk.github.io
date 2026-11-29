@@ -206,9 +206,10 @@ html.lang-en p.cinema-description-compact {
   .museum-story.is-enhanced .story-sticky {
     height: 100vh;
     height: 100dvh;
+    overflow: hidden;
   }
   .museum-story.is-enhanced .story-sticky h3 {
-    top: 14%;
+    top: 38%;
     font-size: clamp(42px, 10vw, 72px);
   }
   .museum-story.is-enhanced .story-sticky h3 .cinema-line {
@@ -244,8 +245,8 @@ html.lang-en p.cinema-description-compact {
     min-height: 1800px;
   }
   .museum-story.is-enhanced .story-sticky h3 {
-    top: 12%;
-    font-size: clamp(36px, 7vw, 58px);
+    top: 20%;
+    font-size: clamp(30px, 4.2vw, 36px);
   }
   .museum-story.is-enhanced .cinema-description {
     bottom: 18%;

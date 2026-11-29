@@ -193,14 +193,14 @@
     var exitTilt = smoothstep(exitLinear);
     var compact = mobileQuery.matches;
     var radius = width * (compact ? 0.30 : 0.26);
-    var step = height * (compact ? 0.085 : 0.1);
+    var step = height * (compact ? 0.34 : 0.1);
     var spread = 1 + exit * 0.6;
     var baseScale = compact ? 0.68 : 0.36;
 
     world.style.transform = 'translate3d(' + number(width * 0.5) + 'px, ' +
       number(height * 0.511) + 'px, 0px) rotateX(' +
-      number(8 * enter * (1 - exitTilt)) + 'deg) rotateZ(' +
-      number(-16 * enter * (1 - exitTilt)) + 'deg)';
+      number((compact ? 0 : 8) * enter * (1 - exitTilt)) + 'deg) rotateZ(' +
+      number((compact ? 0 : -16) * enter * (1 - exitTilt)) + 'deg)';
 
     tiles.forEach(function (tile, index) {
       var offset = index - turn * lastIndex;
@@ -233,6 +233,11 @@
         angle *= 1 - exit;
       }
 
+      if (compact) {
+        var facing = Math.cos(radians);
+        opacity *= smoothstep((facing - 0.45) / 0.30);
+        if (facing <= 0.45) opacity = 0;
+      }
       if (handoffActive) opacity = index === 0 ? handoffBlend : 0;
 
       var tileWidth = parseFloat(tile.style.width);

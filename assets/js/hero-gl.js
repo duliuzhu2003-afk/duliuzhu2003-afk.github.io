@@ -8,6 +8,7 @@
   const link = visual?.querySelector('.project-link');
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const hoverQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
+  const touchQuery = window.matchMedia('(pointer: coarse)');
   const textureSources = window.PORTFOLIO_HERO_TEXTURES;
   if (!canvas || !visual || !link || !textureSources?.empty
     || !textureSources.full || !textureSources.mask) return;
@@ -111,6 +112,7 @@
     uniform float u_fade;
     uniform float u_motion;
     uniform float u_static_clear;
+    uniform float u_rest;
     varying vec2 v_uv;
     ${noiseSource}
 
@@ -126,7 +128,7 @@
 
     void main() {
       // Non-interactive and fallback states always show the complete original.
-      if (u_static_clear > 0.5) {
+      if (u_static_clear > 0.5 || u_rest > 0.9999) {
         gl_FragColor = vec4(fullAt(v_uv), 1.0);
         return;
       }
@@ -159,7 +161,7 @@
       still += (threads * 0.018 + length(slope) * 0.025) * water * (1.0 - still);
 
       if (u_active < 0.5) {
-        gl_FragColor = vec4(still, 1.0);
+        gl_FragColor = vec4(mix(still, fullAt(v_uv), u_rest), 1.0);
         return;
       }
 
@@ -207,6 +209,7 @@
       float facing = 0.5 + 0.5 * dot(inward, normalize(vec2(0.6, 0.8)));
       found += (rim * facing * 0.075 + threads * 0.012) * (1.0 - found);
       colour = mix(colour, found, open);
+      colour = mix(colour, fullAt(v_uv), u_rest);
       gl_FragColor = vec4(colour, 1.0);
     }
   `;
@@ -239,6 +242,9 @@
   let contextLost = false;
   let pendingPointer = null;
   let hoverPoint = null;
+  let touchDetected = touchQuery.matches;
+  let touching = false;
+  let rest = hoverQuery.matches ? 0 : 1;
   let lastInputPoint = null;
   let lastInputTime = 0;
   let lastStroke = -Infinity;
@@ -256,15 +262,19 @@
   function stop() {
     if (frameId) cancelAnimationFrame(frameId);
     frameId = 0;
+    canvas.dataset.playback = 'idle';
   }
 
   function interactive() {
-    return hoverQuery.matches && !motionQuery.matches;
+    return (hoverQuery.matches || touchDetected) && !motionQuery.matches;
   }
 
   function shouldAnimate() {
-    return ready && !contextLost && entryStarted && inView && !projectOpen
-      && !document.hidden && interactive();
+    if (!ready || contextLost || !entryStarted || !inView || projectOpen
+      || document.hidden || !interactive()) return false;
+    // Keep the established desktop water alive; touch uses a bounded response.
+    return hoverQuery.matches || touching || Boolean(pendingPointer)
+      || timeSeconds - lastStroke < activeWindow || rest < 1;
   }
 
   function compile(type, source) {
@@ -439,6 +449,13 @@
     const active = interactive() && since < activeWindow;
     const fadeTarget = active ? Math.min(1, Math.max(0, (since - 0.15) / 1.5)) : 1;
     fade += (fadeTarget - fade) * (1 - Math.exp(-dt / (fadeTarget > fade ? 0.25 : 0.1)));
+    if (hoverQuery.matches) rest = 0;
+    else {
+      const restTarget = active || touching ? 0 : 1;
+      rest += (restTarget - rest) * (1 - Math.exp(-dt / (restTarget < rest ? 0.18 : 0.55)));
+      if (restTarget === 1 && rest > 0.995) rest = 1;
+      if (restTarget === 0 && rest < 0.001) rest = 0;
+    }
 
     beginPass(compositeProgram, null, canvas.width, canvas.height);
     bindTexture(0, fields[readIndex].texture);
@@ -456,6 +473,7 @@
     gl.uniform1f(compositeUniforms.u_fade, fade);
     gl.uniform1f(compositeUniforms.u_motion, motionQuery.matches ? 0 : 1);
     gl.uniform1f(compositeUniforms.u_static_clear, interactive() ? 0 : 1);
+    gl.uniform1f(compositeUniforms.u_rest, rest);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     while (strokeTimes.length && timeSeconds - strokeTimes[0] > activeWindow) strokeTimes.shift();
@@ -466,12 +484,16 @@
     canvas.dataset.reveal = active ? Math.max(0, 1 - since / activeWindow).toFixed(3) : '0.000';
     canvas.dataset.veil = active ? (0.62 * (1 - fade)).toFixed(3) : '0.000';
     canvas.dataset.trails = String(interactive() ? strokeTimes.length : 0);
+    canvas.dataset.rest = rest.toFixed(3);
     return error === gl.NO_ERROR;
   }
 
   function tick(timestamp) {
     frameId = 0;
-    if (!shouldAnimate()) return;
+    if (!shouldAnimate()) {
+      canvas.dataset.playback = 'idle';
+      return;
+    }
     if (timestamp - lastFrame >= 1000 / 30) {
       if (!render(timestamp)) {
         fallback('error');
@@ -480,11 +502,15 @@
       lastFrame = timestamp;
     }
     frameId = requestAnimationFrame(tick);
+    canvas.dataset.playback = 'running';
   }
 
   function syncPlayback() {
     stop();
-    if (shouldAnimate()) frameId = requestAnimationFrame(tick);
+    if (shouldAnimate()) {
+      frameId = requestAnimationFrame(tick);
+      canvas.dataset.playback = 'running';
+    }
   }
 
   function fallback(reason) {
@@ -516,7 +542,7 @@
     simulationUniforms = uniformMap(simulationProgram, ['u_field', 'u_texel', 'u_dt', 'u_time']);
     compositeUniforms = uniformMap(compositeProgram, [
       'u_empty', 'u_full', 'u_mask', 'u_field', 'u_resolution', 'u_field_texel', 'u_time',
-      'u_active', 'u_fade', 'u_motion', 'u_static_clear'
+      'u_active', 'u_fade', 'u_motion', 'u_static_clear', 'u_rest'
     ]);
 
     quad = gl.createBuffer();
@@ -572,6 +598,8 @@
         aspect >= 1 ? 512 : Math.min(1440, Math.round(512 / aspect)));
       pendingPointer = null;
       hoverPoint = null;
+      touching = false;
+      rest = hoverQuery.matches ? 0 : 1;
       lastInputPoint = null;
       lastStroke = -Infinity;
       strokeTimes.length = 0;
@@ -597,10 +625,15 @@
     pendingPointer = { x, y };
     introDone = true;
     introPrevious = null;
+    if (!frameId) syncPlayback();
   }
 
   function pointerPosition(event) {
-    if (event.pointerType === 'touch') return;
+    if (event.pointerType === 'touch') {
+      touchDetected = true;
+      if (!touching) return;
+    }
+    if (!interactive()) return;
     const rect = link.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width;
     const y = 1 - (event.clientY - rect.top) / rect.height;
@@ -608,9 +641,29 @@
     queuePoint(x, y);
   }
 
+  function pointerDown(event) {
+    if (event.pointerType === 'touch') {
+      touchDetected = true;
+      touching = true;
+    }
+    pointerPosition(event);
+  }
+
+  function pointerEnd(event) {
+    if (event.pointerType !== 'touch') {
+      deactivate();
+      return;
+    }
+    touching = false;
+    hoverPoint = null;
+    lastInputPoint = null;
+    syncPlayback();
+  }
+
   function deactivate() {
     pendingPointer = null;
     hoverPoint = null;
+    touching = false;
     lastInputPoint = null;
   }
 
@@ -659,16 +712,32 @@
   });
   hoverQuery.addEventListener('change', () => {
     deactivate();
+    rest = hoverQuery.matches ? 0 : 1;
+    lastStroke = -Infinity;
+    strokeTimes.length = 0;
+    introDone = true;
     if (ready && !contextLost) render();
     status(ready ? (interactive() ? 'ready' : 'static') : 'unavailable');
     syncPlayback();
   });
+  touchQuery.addEventListener('change', () => {
+    touchDetected = touchQuery.matches;
+    deactivate();
+    rest = hoverQuery.matches ? 0 : 1;
+    lastStroke = -Infinity;
+    strokeTimes.length = 0;
+    if (ready && !contextLost) render();
+    status(ready ? (interactive() ? 'ready' : 'static') : 'unavailable');
+    syncPlayback();
+  });
+  link.addEventListener('pointerdown', pointerDown, { passive: true });
   link.addEventListener('pointerenter', pointerPosition, { passive: true });
   link.addEventListener('pointermove', pointerPosition, { passive: true });
-  link.addEventListener('pointerleave', deactivate, { passive: true });
-  link.addEventListener('pointercancel', deactivate, { passive: true });
+  link.addEventListener('pointerup', pointerEnd, { passive: true });
+  link.addEventListener('pointerleave', pointerEnd, { passive: true });
+  link.addEventListener('pointercancel', pointerEnd, { passive: true });
   link.addEventListener('focus', () => {
-    hoverPoint = { x: 0.5, y: 0.5 };
+    hoverPoint = hoverQuery.matches ? { x: 0.5, y: 0.5 } : null;
     queuePoint(0.5, 0.5);
   });
   link.addEventListener('blur', deactivate);

@@ -7,6 +7,10 @@
   if (!story || !cinema) return;
 
   var copy = story.querySelector('[data-cinema-copy]');
+  var titleBlock = copy && copy.querySelector('h3');
+  var descriptionBlock = copy && copy.querySelector('.cinema-description');
+  var ctaBlock = copy && copy.querySelector('.cinema-cta');
+  var compactTextBlocks = [];
   var flight = cinema.querySelector('[data-cinema-flight]');
   var image = cinema.querySelector('[data-cinema-image]');
   var canvas = cinema.querySelector('[data-cinema-canvas]');
@@ -285,9 +289,13 @@
 
   function measure() {
     lineRecords = [];
+    compactTextBlocks = [];
     if (!copy) return;
     var previousDisplay = copy.style.display;
     copy.style.display = 'block';
+    [titleBlock, descriptionBlock, ctaBlock].forEach(function (block) {
+      if (block) block.style.transform = 'none';
+    });
     var lines = copy.querySelectorAll('[data-cinema-line]');
     Array.prototype.forEach.call(lines, function (line) {
       var left = line.querySelector('.cinema-half--left');
@@ -306,9 +314,20 @@
       if (lineRect.width <= 0 || lineRect.height <= 0) return;
       lineRecords.push({
         left: left, right: right, whole: line.hasAttribute('data-cinema-whole'),
+        title: Boolean(line.closest('h3')),
+        description: Boolean(line.closest('.cinema-description')),
+        cta: Boolean(line.closest('.cinema-cta')),
         top: lineRect.top, bottom: lineRect.bottom,
         leftLeft: leftRect.left, leftRight: leftRect.right,
         rightLeft: rightRect.left, rightRight: rightRect.right
+      });
+    });
+    [titleBlock, descriptionBlock, ctaBlock].forEach(function (block) {
+      if (!block) return;
+      var rect = block.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) compactTextBlocks.push({
+        element: block, top: rect.top, bottom: rect.bottom,
+        minimumTop: block === titleBlock ? 44 : 56
       });
     });
     if (previousDisplay) copy.style.display = previousDisplay;
@@ -463,10 +482,23 @@
     lastDraw = draw;
   }
 
-  function avoidText(box, width) {
+  function avoidText(box, width, compact) {
     var gap = Math.max(18, width * 0.012);
     var edge = 20;
+    if (compact) {
+      compactTextBlocks.forEach(function (record) {
+        var intersects = record.bottom > box.top && record.top < box.bottom;
+        var shift = intersects ? Math.min(0, box.top - gap - record.bottom) : 0;
+        shift = Math.max(shift, record.minimumTop - record.top);
+        record.element.style.transform = Math.abs(shift) < 0.000001 ? 'none' : 'translate3d(0,' + number(shift) + 'px,0)';
+      });
+    }
     lineRecords.forEach(function (record) {
+      if (compact && (record.title || record.description || record.cta)) {
+        record.left.style.transform = 'none';
+        record.right.style.transform = 'none';
+        return;
+      }
       var intersects = record.bottom > box.top && record.top < box.bottom;
       if (!intersects) {
         record.left.style.transform = 'none';
@@ -506,7 +538,7 @@
     var flightWidth = mix(initialWidth, landedWidth, fly);
     var flightHeight = flightWidth * (848 / 1600);
     var centerX = width * 0.5;
-    var centerY = mix(height * 0.82, height * 0.50, fly);
+    var centerY = mix(height * (compact ? 0.68 : 0.82), height * 0.50, fly);
     flightWidth = mix(flightWidth, targetWidth, handoff);
     flightHeight = mix(flightHeight, targetHeight, handoff);
     centerY = mix(centerY, height * 0.511, handoff);
@@ -527,7 +559,7 @@
       if (turn === 0 || turn === 1 || Math.abs(angle) < 0.05) angle = 0;
       drawModel(angle, draw);
     }
-    avoidText({ left: left, right: left + flightWidth, top: top, bottom: top + flightHeight }, width);
+    avoidText({ left: left, right: left + flightWidth, top: top, bottom: top + flightHeight }, width, compact);
     if (copy) {
       var copyOpacity = 1 - smoothstep((p - 0.22) / 0.12);
       copy.style.opacity = String(number(copyOpacity));
@@ -576,6 +608,10 @@
       record.right.style.removeProperty('transform');
     });
     lineRecords = [];
+    compactTextBlocks.forEach(function (record) {
+      record.element.style.removeProperty('transform');
+    });
+    compactTextBlocks = [];
     if (copy) {
       copy.style.removeProperty('opacity');
       copy.style.removeProperty('visibility');
