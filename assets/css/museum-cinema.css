@@ -202,6 +202,10 @@ html.lang-en p.cinema-description-compact {
     white-space: normal;
     text-wrap: balance;
   }
+  .spiral-gallery.is-enhanced .cinema-image,
+  .spiral-gallery.is-enhanced .cinema-canvas {
+    will-change: auto;
+  }
   .museum-story.is-enhanced .cinema-half {
     will-change: auto;
   }

@@ -43,6 +43,8 @@
   var currentSilhouetteSegments = 0;
   var silhouetteVertices = null;
   var pixelRatio = 1;
+  var frameWidth = 1600;
+  var frameHeight = 848;
   var lineColors = {
     outline: [0.25, 0.23, 0.22, 0.96],
     structure: [0.31, 0.29, 0.28, 0.88],
@@ -339,8 +341,12 @@
     var scale = Math.max.apply(null, [0, 0.20, 1].map(function (progress) {
       return contentScale(frameGeometry(progress, width, height, compact));
     }));
-    var canvasWidth = Math.max(1, Math.round(data.width * scale * pixelRatio));
-    var canvasHeight = Math.max(1, Math.round(data.height * scale * pixelRatio));
+    frameWidth = data.width * scale;
+    frameHeight = data.height * scale;
+    flight.style.width = frameWidth + 'px';
+    flight.style.height = frameHeight + 'px';
+    var canvasWidth = Math.max(1, Math.round(frameWidth * pixelRatio));
+    var canvasHeight = Math.max(1, Math.round(frameHeight * pixelRatio));
     if (canvas.width !== canvasWidth) canvas.width = canvasWidth;
     if (canvas.height !== canvasHeight) canvas.height = canvasHeight;
   }
@@ -590,11 +596,11 @@
     var handoffFade = geometry.handoffFade;
     var left = geometry.left, top = geometry.top;
     var flightWidth = geometry.width, flightHeight = geometry.height;
-    var scaleX = flightWidth / data.width;
-    var scaleY = flightHeight / data.height;
-    var mediaScale = Math.min(scaleX, scaleY);
-    var mediaX = (flightWidth - data.width * mediaScale) / 2 / scaleX;
-    var mediaY = (flightHeight - data.height * mediaScale) / 2 / scaleY;
+    var scaleX = flightWidth / frameWidth;
+    var scaleY = flightHeight / frameHeight;
+    var mediaScale = Math.min(flightWidth / frameWidth, flightHeight / frameHeight);
+    var mediaX = (flightWidth - frameWidth * mediaScale) / 2 / scaleX;
+    var mediaY = (flightHeight - frameHeight * mediaScale) / 2 / scaleY;
     writeStyle(flight, 'transform', 'translate3d(' + number(left) + 'px,' + number(top) + 'px,0) scale(' + factor(scaleX) + ',' + factor(scaleY) + ')');
     var mediaTransform = 'translate3d(' + number(mediaX) + 'px,' + number(mediaY) + 'px,0) scale(' + factor(mediaScale / scaleX) + ',' + factor(mediaScale / scaleY) + ')';
     writeStyle(image, 'transform', mediaTransform);

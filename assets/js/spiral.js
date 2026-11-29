@@ -262,7 +262,9 @@
         'px) rotateZ(0deg) rotateX(0deg) rotateY(' + number(angle) +
         'deg) scale(' + number(scale) + ')');
       writeStyle(tile, 'opacity', String(number(opacity)));
-      writeStyle(tile, 'visibility', opacity <= 0.001 ? 'hidden' : 'visible');
+      var hidden = opacity <= 0.001;
+      writeStyle(tile, 'visibility', hidden ? 'hidden' : 'visible');
+      if (compact) writeStyle(tile, 'willChange', hidden ? 'auto' : 'transform');
     });
   }
 
@@ -309,6 +311,7 @@
       tile.style.removeProperty('transform');
       tile.style.removeProperty('opacity');
       tile.style.removeProperty('visibility');
+      tile.style.removeProperty('will-change');
     });
     lastProgress = -1;
     lastCinemaProgress = -1;

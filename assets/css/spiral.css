@@ -135,11 +135,11 @@
     height: auto;
     padding: 64px 0 80px;
   }
-  .spiral-tile,
-  .spiral-tile picture,
-  .spiral-tile img {
+  .spiral-tile {
+    transform-style: flat;
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
+    will-change: transform;
   }
   .spiral-gallery.is-enhanced {
     height: 300vh;
