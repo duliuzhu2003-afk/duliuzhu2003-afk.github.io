@@ -131,7 +131,7 @@ html.lang-en p.cinema-description-compact {
   will-change: transform, width, height;
 }
 .cinema-image,
-.cinema-svg {
+.cinema-canvas {
   position: absolute;
   inset: 0;
   display: block;
@@ -144,21 +144,10 @@ html.lang-en p.cinema-description-compact {
   opacity: 0;
   will-change: opacity;
 }
-.cinema-svg {
+.cinema-canvas {
   opacity: 0;
   color: #77716d;
-}
-.cinema-svg path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.15;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-.cinema-svg path.cinema-path--outline {
-  stroke: #514c49;
-  stroke-width: 1.5;
+  pointer-events: none;
 }
 .has-project .museum-story.is-enhanced .story-sticky,
 .has-layer .museum-story.is-enhanced .story-sticky,
